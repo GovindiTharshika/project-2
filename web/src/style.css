@@ -56,6 +56,24 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .primary-button:disabled{opacity:.6;cursor:not-allowed}
 .metrics-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:22px}
 .metric-card{background:white;border:1px solid #eceef3;border-radius:10px;padding:14px 15px 13px;min-height:112px;display:grid;grid-template-columns:31px 1fr;grid-template-rows:29px 1fr;column-gap:9px}
+.metric-card-button{width:100%;text-align:left;color:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}
+.metric-card-button:hover{border-color:#d4cff6;box-shadow:0 5px 16px #342a780d;transform:translateY(-1px)}
+.help-card{color:inherit;text-decoration:none;transition:border-color .15s,background .15s}
+.help-card:hover{border-color:#d8d2fb;background:#fcfbff}
+.notification-wrap{position:relative}
+.notification-popover{position:absolute;right:-42px;top:42px;width:min(290px,calc(100vw - 90px));padding:12px;background:white;border:1px solid #eceef3;border-radius:9px;box-shadow:0 10px 30px #22263b1a;z-index:4}
+.notification-popover>strong{display:block;padding:2px 4px 9px;color:#41475a;font-size:10px}
+.notification-popover>button{width:100%;display:grid;gap:4px;padding:9px 6px;border:0;border-top:1px solid #f0f1f5;background:white;text-align:left}
+.notification-popover>button:hover{background:#fbfaff}
+.notification-popover>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#4b5162;font-size:10px}
+.notification-popover>button small,.notification-popover>p{color:#969baa;font-size:9px}
+.notification-popover>p{margin:5px 4px 3px}
+.filter-menu{max-height:min(70vh,430px);overflow:auto;min-width:165px}
+.filter-menu>strong{display:block;padding:8px 8px 4px;color:#a0a4b1;font-size:8px;letter-spacing:.6px;text-transform:uppercase}
+.category-summary{width:100%;border:0;background:transparent;text-align:left;padding:0 5px;border-radius:5px;cursor:pointer}
+.category-summary:hover,.category-summary.category-selected{background:#f5f3ff;color:#6252d3}
+.sla-divider{height:1px;background:#eff0f4;margin:10px 0}
+.response-heading{margin-bottom:5px}
 .metric-icon{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;grid-row:1}
 .metric-icon.blue{background:#eef1ff;color:#6670df}.metric-icon.amber{background:#fff6e8;color:#db9b3b}.metric-icon.green{background:#ebf8f1;color:#48a879}.metric-icon.rose{background:#fff0ee;color:#df786e}
 .metric-label{align-self:center;font-size:10px;font-weight:500;color:#737b8c}
@@ -63,6 +81,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .metric-bottom strong{font:700 24px Manrope,sans-serif;letter-spacing:-.8px;color:#232a3b;line-height:1}
 .metric-note{font-size:9px;color:#a0a5b1}
 .content-grid{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:18px;align-items:start}
+.content-grid.requests-only{grid-template-columns:minmax(0,1fr)}
 .requests-panel,.sla-card{background:white;border:1px solid #eceef3;border-radius:10px;overflow:visible}
 .panel-heading{padding:18px 18px 14px;display:flex;align-items:center;justify-content:space-between}
 .panel-title-row{display:flex;align-items:center;gap:8px}
@@ -120,7 +139,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .rail-heading span{font-size:7px;letter-spacing:.8px;color:#a6aab6}
 .sla-row{height:28px;display:flex;align-items:center;gap:8px;color:#73798a;font-size:10px}
 .priority-dot{width:6px;height:6px;border-radius:50%;display:inline-block}
-.priority-dot.rose,.priority-dot.urgent{background:#e77970}.priority-dot.amber,.priority-dot.high{background:#e4ac52}.priority-dot.blue,.priority-dot.medium{background:#6e8bd6}.priority-dot.slate,.priority-dot.low{background:#a7aab4}
+.priority-dot.rose,.priority-dot.urgent{background:#e77970}.priority-dot.amber,.priority-dot.high{background:#e4ac52}.priority-dot.blue,.priority-dot.medium{background:#6e8bd6}.priority-dot.green{background:#54b889}.priority-dot.slate,.priority-dot.low{background:#a7aab4}
 .sla-row strong{margin-left:auto;font-size:9px;color:#4f5668;font-weight:600}
 .sla-footnote{display:flex;align-items:center;gap:5px;margin:11px 0 0;padding-top:10px;border-top:1px solid #f0f1f4;color:#a2a7b3;font-size:8px}
 .rail-note{display:flex;align-items:center;gap:7px;padding:3px 3px;color:#9da2af;font-size:9px}

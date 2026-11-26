@@ -59,13 +59,18 @@ interface DashboardSummary {
   overdue: number;
 }
 
+type RequestFilter = "all" | Status | "active" | "overdue";
+
 const API_BASE = "/api";
 const statusLabels: Record<Status, string> = {
   open: "Open", in_progress: "In progress", waiting: "Waiting", resolved: "Resolved", closed: "Closed"
 };
 const demoAccounts = [
   { role: "employee" as const, label: "Employee", email: "employee@example.com", password: "employee123" },
-  { role: "agent" as const, label: "Service agent", email: "agent@example.com", password: "agent123" },
+  { role: "agent" as const, label: "IT agent · Sam", email: "agent@example.com", password: "agent123" },
+  { role: "agent" as const, label: "IT agent · Taylor", email: "taylor@example.com", password: "taylor123" },
+  { role: "agent" as const, label: "HR agent · Morgan", email: "morgan@example.com", password: "morgan123" },
+  { role: "agent" as const, label: "Facilities · Casey", email: "casey@example.com", password: "casey123" },
   { role: "admin" as const, label: "Administrator", email: "admin@example.com", password: "admin123" }
 ];
 
@@ -106,6 +111,7 @@ function App() {
   const [user, setUser] = useState<User | null>(null);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [summary, setSummary] = useState<DashboardSummary>({ total: 0, active: 0, resolved: 0, overdue: 0 });
+  const [byCategory, setByCategory] = useState<{ category: Category; count: number }[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selected, setSelected] = useState<ServiceRequest | null>(null);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -114,7 +120,9 @@ function App() {
   const [toast, setToast] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<RequestFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<Category | "all">("all");
+  const [showNotifications, setShowNotifications] = useState(false);
   const [activeNav, setActiveNav] = useState("Overview");
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -126,11 +134,12 @@ function App() {
     try {
       const [me, dashboard, list] = await Promise.all([
         request<{ user: User }>("/me", currentToken),
-        request<{ summary: DashboardSummary }>("/dashboard", currentToken),
+        request<{ summary: DashboardSummary; byCategory: { category: Category; count: number }[] }>("/dashboard", currentToken),
         request<{ requests: ServiceRequest[] }>("/requests?limit=100", currentToken)
       ]);
       setUser(me.user);
       setSummary(dashboard.summary);
+      setByCategory(dashboard.byCategory);
       setRequests(list.requests);
       if (me.user.role !== "employee") {
         const team = await request<{ agents: Agent[] }>("/agents", currentToken);
@@ -161,6 +170,17 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if ((event.target as HTMLElement | null)?.matches("input, textarea, select")) return;
+      event.preventDefault();
+      document.querySelector<HTMLInputElement>(".search-field input")?.focus();
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
+
   function logout() {
     setToken("");
     setUser(null);
@@ -171,12 +191,14 @@ function App() {
 
   async function openRequest(item: ServiceRequest) {
     setSelected(item);
+    setEvents([]);
     setError("");
     try {
       const result = await request<{ request: ServiceRequest; events: EventItem[] }>(`/requests/${item.id}`, token);
       setSelected(result.request);
       setEvents(result.events);
     } catch (reason) {
+      setSelected(null);
       setError(reason instanceof Error ? reason.message : "Could not open request.");
     }
   }
@@ -197,8 +219,9 @@ function App() {
       await request(`/requests/${id}`, token, { method: "PATCH", body: JSON.stringify(updates) });
       setToast(successMessage);
       await loadData(token);
-      const refreshed = requests.find((item) => item.id === id);
-      if (refreshed) await openRequest({ ...refreshed, ...updates } as ServiceRequest);
+      const refreshed = await request<{ request: ServiceRequest; events: EventItem[] }>(`/requests/${id}`, token);
+      setSelected(refreshed.request);
+      setEvents(refreshed.events);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not update request.");
     }
@@ -212,10 +235,18 @@ function App() {
   }
 
   const visibleRequests = useMemo(() => requests.filter((item) => {
-    const matchesSearch = `${item.ticket_number} ${item.title} ${item.requester_name || ""}`.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = filter === "all" || item.status === filter;
-    return matchesSearch && matchesStatus;
-  }), [requests, search, filter]);
+    const matchesSearch = `${item.ticket_number} ${item.title} ${item.description} ${item.category} ${item.status} ${item.requester_name || ""} ${item.requester_department || ""}`.toLowerCase().includes(search.trim().toLowerCase());
+    const matchesStatus = filter === "all" || (filter === "active"
+      ? ["open", "in_progress", "waiting"].includes(item.status)
+      : filter === "overdue"
+        ? new Date(item.due_at) < new Date() && !["resolved", "closed"].includes(item.status)
+        : item.status === filter);
+    const matchesCategory = categoryFilter === "all" || item.category === categoryFilter;
+    return matchesSearch && matchesStatus && matchesCategory;
+  }), [requests, search, filter, categoryFilter]);
+
+  const overdueRequests = useMemo(() => requests.filter((item) => new Date(item.due_at) < new Date() && !["resolved", "closed"].includes(item.status)), [requests]);
+  const isOverview = activeNav === "Overview";
 
   if (!token) {
     return <LoginScreen onLogin={(nextToken) => setToken(nextToken)} />;
@@ -242,7 +273,7 @@ function App() {
           <button className={`nav-item ${activeNav === "My requests" ? "selected" : ""}`} onClick={() => setActiveNav("My requests")}><Ticket size={17} /><span>{isStaff ? "All requests" : "My requests"}</span><span className="nav-count">{summary.active}</span></button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="help-card"><div className="help-card-icon"><CircleHelp size={17} /></div><div><strong>Need a hand?</strong><span>Visit the help center</span></div><ArrowUpRight size={15} /></div>
+          <a className="help-card" href="mailto:helpdesk@example.com?subject=Orbit%20service%20desk%20help"><div className="help-card-icon"><CircleHelp size={17} /></div><div><strong>Need a hand?</strong><span>Email the service desk</span></div><ArrowUpRight size={15} /></a>
           <div className="sidebar-profile">
             <div className="avatar avatar-indigo">{getInitials(user.name)}</div>
             <div className="profile-copy"><strong>{user.name}</strong><span>{user.role === "employee" ? user.department : user.role}</span></div>
@@ -253,47 +284,47 @@ function App() {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{activeNav}</strong></div>
-          <div className="topbar-actions"><div className="today-pill"><span className="live-dot" /> Service desk connected</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="topbar-divider" /><button className="avatar avatar-indigo top-avatar" aria-label={`Signed in as ${user.name}`}>{getInitials(user.name)}</button></div>
+          <div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{isOverview ? "Overview" : isStaff ? "All requests" : "My requests"}</strong></div>
+          <div className="topbar-actions"><div className="today-pill"><span className="live-dot" /> Service desk</div><div className="notification-wrap"><button className="icon-button notification-button" aria-label={`Request alerts${overdueRequests.length ? `, ${overdueRequests.length} overdue` : ""}`} aria-expanded={showNotifications} onClick={() => setShowNotifications((open) => !open)}><Bell size={18} />{overdueRequests.length > 0 && <i />}</button>{showNotifications && <div className="notification-popover"><strong>Past SLA requests</strong>{overdueRequests.length ? overdueRequests.slice(0, 5).map((item) => <button key={item.id} onClick={() => { setShowNotifications(false); void openRequest(item); }}><span>{item.title}</span><small>{item.ticket_number} · {item.status.replace("_", " ")}</small></button>) : <p>You’re all caught up. No overdue requests.</p>}<button className="notification-view-all" onClick={() => { setShowNotifications(false); setActiveNav("My requests"); setFilter("overdue"); setCategoryFilter("all"); }}>View all overdue requests</button></div>}</div><div className="topbar-divider" /><button className="avatar avatar-indigo top-avatar" aria-label={`Sign out ${user.name}`} title="Sign out" onClick={logout}>{getInitials(user.name)}</button></div>
         </header>
 
         <div className="page-wrap">
           <section className="welcome-row">
-            <div><div className="eyebrow"><Sparkles size={14} /> YOUR SERVICE DESK</div><h1>{"Good morning, " + user.name.split(" ")[0] + "."}</h1><p>A little help goes a long way. Here's your service desk at a glance.</p></div>
+            <div><div className="eyebrow"><Sparkles size={14} /> {isOverview ? "YOUR SERVICE DESK" : isStaff ? "REQUEST MANAGEMENT" : "YOUR REQUEST HISTORY"}</div><h1>{isOverview ? `Good morning, ${user.name.split(" ")[0]}.` : isStaff ? "All service requests" : "My requests"}</h1><p>{isOverview ? "A little help goes a long way. Here's your service desk at a glance." : isStaff ? "Search, filter, assign, and update requests across your organization." : "Search and track every request you’ve submitted."}</p></div>
             <button className="primary-button" onClick={() => setShowCreate(true)}><FilePlus2 size={17} /> New request</button>
           </section>
 
           {error && <div className="error-banner" role="alert"><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError("")}><X size={16} /></button></div>}
 
-          <section className="metrics-grid" aria-label="Request summary">
-            <MetricCard label={isStaff ? "Total requests" : "Requests submitted"} value={summary.total} icon={<Ticket size={19} />} tone="blue" note="All time" />
-            <MetricCard label="Active requests" value={summary.active} icon={<Clock3 size={19} />} tone="amber" note="In progress or waiting" />
-            <MetricCard label="Resolved" value={summary.resolved} icon={<Check size={19} />} tone="green" note="Successfully completed" />
-            <MetricCard label="Past SLA" value={summary.overdue} icon={<ArrowUpRight size={19} />} tone={summary.overdue ? "rose" : "green"} note={summary.overdue ? "Needs attention" : "You're on track"} />
-          </section>
+          {isOverview && <section className="metrics-grid" aria-label="Request summary">
+            <MetricCard label={isStaff ? "Total requests" : "Requests submitted"} value={summary.total} icon={<Ticket size={19} />} tone="blue" note="All time" onClick={() => { setActiveNav("My requests"); setFilter("all"); setCategoryFilter("all"); }} />
+            <MetricCard label="Active requests" value={summary.active} icon={<Clock3 size={19} />} tone="amber" note="Open or being worked" onClick={() => { setActiveNav("My requests"); setFilter("active"); setCategoryFilter("all"); }} />
+            <MetricCard label="Resolved" value={summary.resolved} icon={<Check size={19} />} tone="green" note="Successfully completed" onClick={() => { setActiveNav("My requests"); setFilter("resolved"); setCategoryFilter("all"); }} />
+            <MetricCard label="Past SLA" value={summary.overdue} icon={<ArrowUpRight size={19} />} tone={summary.overdue ? "rose" : "green"} note={summary.overdue ? "Needs attention" : "You’re on track"} onClick={() => { setActiveNav("My requests"); setFilter("overdue"); setCategoryFilter("all"); }} />
+          </section>}
 
-          <div className="content-grid">
+          <div className={`content-grid ${isOverview ? "" : "requests-only"}`}>
             <section className="requests-panel">
               <div className="panel-heading">
-                <div><div className="panel-title-row"><h2>{isStaff ? "Service requests" : "Your requests"}</h2><span className="subtle-count">{visibleRequests.length}</span></div><p>{isStaff ? "Review and manage requests across your organization." : "Keep an eye on everything you've asked for."}</p></div>
-                <button className="text-button" onClick={() => { setActiveNav("My requests"); setFilter("all"); }}>View all <ArrowRight size={15} /></button>
+                <div><div className="panel-title-row"><h2>{isOverview ? isStaff ? "Recent service requests" : "Recent requests" : isStaff ? "All requests" : "My requests"}</h2><span className="subtle-count">{visibleRequests.length}</span></div><p>{isOverview ? "The latest activity in your service desk." : isStaff ? "Review and manage requests across your organization." : "Keep an eye on everything you’ve asked for."}</p></div>
+                {isOverview ? <button className="text-button" onClick={() => { setActiveNav("My requests"); setFilter("all"); setCategoryFilter("all"); }}>View all <ArrowRight size={15} /></button> : <button className="text-button" onClick={() => setActiveNav("Overview")}><LayoutDashboard size={15} /> Overview</button>}
               </div>
               <div className="request-toolbar">
                 <label className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search requests..." aria-label="Search requests" />{search && <button onClick={() => setSearch("")} aria-label="Clear search"><X size={14} /></button>}<kbd>/</kbd></label>
-                <div className="filter-wrap"><button className={`filter-button ${filter !== "all" ? "filter-active" : ""}`} onClick={() => setFilterOpen(!filterOpen)}><Filter size={15} /> Filter{filter !== "all" && <span className="filter-dot" />}</button>{filterOpen && <div className="filter-menu">{["all", "open", "in_progress", "waiting", "resolved", "closed"].map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => { setFilter(item); setFilterOpen(false); }}>{item === "all" ? "All requests" : statusLabels[item as Status]}</button>)}</div>}</div>
+                <div className="filter-wrap"><button className={`filter-button ${filter !== "all" || categoryFilter !== "all" ? "filter-active" : ""}`} onClick={() => setFilterOpen(!filterOpen)}><Filter size={15} /> Filter{(filter !== "all" || categoryFilter !== "all") && <span className="filter-dot" />}</button>{filterOpen && <div className="filter-menu"><strong>By status</strong>{(["all", "active", "overdue", "open", "in_progress", "waiting", "resolved", "closed"] as RequestFilter[]).map((item) => <button key={item} className={filter === item ? "active" : ""} onClick={() => { setFilter(item); if (item === "all") setCategoryFilter("all"); setFilterOpen(false); }}>{item === "all" ? "All requests" : item === "active" ? "Active requests" : item === "overdue" ? "Past SLA" : statusLabels[item]}</button>)}<strong>By service area</strong>{(["all", "IT", "HR", "Facilities"] as const).map((item) => <button key={item} className={categoryFilter === item ? "active" : ""} onClick={() => { setCategoryFilter(item); setFilterOpen(false); }}>{item === "all" ? "All service areas" : item}</button>)}</div>}</div>
               </div>
               {loading ? <div className="loading-state"><div className="spinner" /> Loading requests…</div> : visibleRequests.length ? (
                 <div className="request-list">
                   {visibleRequests.slice(0, activeNav === "Overview" ? 5 : 100).map((item) => <RequestRow key={item.id} item={item} isStaff={isStaff} onClick={() => void openRequest(item)} />)}
                 </div>
-              ) : <EmptyState onCreate={() => setShowCreate(true)} hasSearch={Boolean(search || filter !== "all")} />}
+              ) : <EmptyState onCreate={() => setShowCreate(true)} onClear={() => { setSearch(""); setFilter("all"); setCategoryFilter("all"); }} hasSearch={Boolean(search || filter !== "all" || categoryFilter !== "all")} />}
               {!loading && visibleRequests.length > 5 && activeNav === "Overview" && <button className="list-footer" onClick={() => setActiveNav("My requests")}>See all {visibleRequests.length} requests <ArrowRight size={15} /></button>}
             </section>
-            <aside className="right-rail">
+            {isOverview && <aside className="right-rail">
               <section className="tip-card"><div className="tip-top"><div className="tip-icon"><LifeBuoy size={18} /></div><span className="tip-tag">QUICK TIP</span><MoreHorizontal size={17} /></div><h3>Better details, faster help.</h3><p>Include your device, location, and what you’ve already tried. It helps our team get right to the fix.</p><div className="tip-divider" /><div className="tip-footer"><span>Make every request count</span><ArrowUpRight size={15} /></div></section>
-              <section className="sla-card"><div className="rail-heading"><h3>Response times</h3><span>OUR TARGETS</span></div>{[{ label: "Urgent", time: "4 hours", tone: "rose" }, { label: "High", time: "8 hours", tone: "amber" }, { label: "Medium", time: "24 hours", tone: "blue" }, { label: "Low", time: "72 hours", tone: "slate" }].map((sla) => <div className="sla-row" key={sla.label}><span className={`priority-dot ${sla.tone}`} /><span>{sla.label}</span><strong>{sla.time}</strong></div>)}<p className="sla-footnote"><ShieldCheck size={14} /> Business hours may apply</p></section>
+              <section className="sla-card"><div className="rail-heading"><h3>By service area</h3><span>LAST 30 DAYS</span></div>{byCategory.length ? byCategory.map(({ category, count }) => <button className={`sla-row category-summary ${categoryFilter === category ? "category-selected" : ""}`} key={category} onClick={() => { setCategoryFilter(categoryFilter === category ? "all" : category); setFilter("all"); setActiveNav("My requests"); }}><span className={`priority-dot ${category === "IT" ? "blue" : category === "HR" ? "amber" : "green"}`} /><span>{category}</span><strong>{count} {count === 1 ? "request" : "requests"}</strong></button>) : <p className="sla-footnote">No requests in the last 30 days.</p>}<div className="sla-divider" /><div className="rail-heading response-heading"><h3>Response times</h3><span>OUR TARGETS</span></div>{[{ label: "Urgent", time: "4 hours", tone: "rose" }, { label: "High", time: "8 hours", tone: "amber" }, { label: "Medium", time: "24 hours", tone: "blue" }, { label: "Low", time: "72 hours", tone: "slate" }].map((sla) => <div className="sla-row" key={sla.label}><span className={`priority-dot ${sla.tone}`} /><span>{sla.label}</span><strong>{sla.time}</strong></div>)}<p className="sla-footnote"><ShieldCheck size={14} /> Targets are elapsed hours</p></section>
               <div className="rail-note"><Headphones size={15} /><span>Questions? <a href="mailto:helpdesk@example.com">Talk to the service desk</a></span></div>
-            </aside>
+            </aside>}
           </div>
           <footer className="page-footer"><span>© 2026 Orbit Employee Services</span><span><span className="footer-dot" /> Service desk connected</span><span>Built for better work.</span></footer>
         </div>
@@ -314,8 +345,8 @@ function App() {
   );
 }
 
-function MetricCard({ label, value, icon, tone, note }: { label: string; value: number; icon: React.ReactNode; tone: string; note: string }) {
-  return <article className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><span className="metric-label">{label}</span><div className="metric-bottom"><strong>{value}</strong><span className="metric-note">{note}</span></div></article>;
+function MetricCard({ label, value, icon, tone, note, onClick }: { label: string; value: number; icon: React.ReactNode; tone: string; note: string; onClick: () => void }) {
+  return <button type="button" className="metric-card metric-card-button" onClick={onClick} aria-label={`${label}: ${value}. Show matching requests.`}><div className={`metric-icon ${tone}`}>{icon}</div><span className="metric-label">{label}</span><div className="metric-bottom"><strong>{value}</strong><span className="metric-note">{note}</span></div></button>;
 }
 
 function StatusBadge({ status }: { status: Status }) {
@@ -332,8 +363,8 @@ function RequestRow({ item, isStaff, onClick }: { item: ServiceRequest; isStaff:
   </button>;
 }
 
-function EmptyState({ onCreate, hasSearch }: { onCreate: () => void; hasSearch: boolean }) {
-  return <div className="empty-state"><div className="empty-icon"><Ticket size={22} /></div><strong>{hasSearch ? "No requests match those filters" : "Nothing here just yet"}</strong><p>{hasSearch ? "Try a different search or clear your filters." : "When you submit a request, it’ll show up here."}</p>{!hasSearch && <button className="secondary-button" onClick={onCreate}><FilePlus2 size={15} /> Create a request</button>}</div>;
+function EmptyState({ onCreate, onClear, hasSearch }: { onCreate: () => void; onClear: () => void; hasSearch: boolean }) {
+  return <div className="empty-state"><div className="empty-icon"><Ticket size={22} /></div><strong>{hasSearch ? "No requests match those filters" : "Nothing here just yet"}</strong><p>{hasSearch ? "Try a different search or clear your filters." : "When you submit a request, it’ll show up here."}</p>{hasSearch ? <button className="secondary-button" onClick={onClear}>Clear search and filters</button> : <button className="secondary-button" onClick={onCreate}><FilePlus2 size={15} /> Create a request</button>}</div>;
 }
 
 function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
@@ -356,7 +387,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
     }
   }
 
-  return <div className="login-screen"><div className="login-glow" /><div className="login-card"><div className="login-brand"><span className="brand-mark"><Command size={19} strokeWidth={2.5} /></span><span>orbit<span className="brand-period">.</span></span></div><div className="login-eyebrow">EMPLOYEE SERVICES</div><h1>Support that<br />keeps work moving.</h1><p className="login-intro">Sign in to raise a request, track progress, and get back to what matters.</p><form onSubmit={submit}><label>Email address<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>{error && <div className="form-error" role="alert">{error}</div>}<button className="primary-button login-submit" disabled={submitting}>{submitting ? "Signing in…" : "Sign in"}<ArrowRight size={16} /></button></form><div className="demo-divider"><span />DEMO ACCESS<span /></div><div className="demo-accounts">{demoAccounts.map((account) => <button key={account.role} onClick={() => { setEmail(account.email); setPassword(account.password); setError(""); }}><span>{account.label}</span><ArrowUpRight size={13} /></button>)}</div><div className="login-note"><ShieldCheck size={14} /> Demo accounts are for local evaluation only</div></div><div className="login-footer"><span>© 2026 Orbit Employee Services</span><span>Thoughtful support, built in.</span></div></div>;
+  return <div className="login-screen"><div className="login-glow" /><div className="login-card"><div className="login-brand"><span className="brand-mark"><Command size={19} strokeWidth={2.5} /></span><span>orbit<span className="brand-period">.</span></span></div><div className="login-eyebrow">EMPLOYEE SERVICES</div><h1>Support that<br />keeps work moving.</h1><p className="login-intro">Sign in to raise a request, track progress, and get back to what matters.</p><form onSubmit={submit}><label>Email address<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label><label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>{error && <div className="form-error" role="alert">{error}</div>}<button className="primary-button login-submit" disabled={submitting}>{submitting ? "Signing in…" : "Sign in"}<ArrowRight size={16} /></button></form><div className="demo-divider"><span />DEMO ACCESS<span /></div><div className="demo-accounts">{demoAccounts.map((account) => <button key={account.email} onClick={() => { setEmail(account.email); setPassword(account.password); setError(""); }}><span>{account.label}</span><ArrowUpRight size={13} /></button>)}</div><div className="login-note"><ShieldCheck size={14} /> Demo accounts are for local evaluation only</div></div><div className="login-footer"><span>© 2026 Orbit Employee Services</span><span>Thoughtful support, built in.</span></div></div>;
 }
 
 function CreateModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (values: { title: string; description: string; category: Category; priority: string }) => Promise<void> }) {

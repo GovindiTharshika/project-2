@@ -36,7 +36,7 @@ Requirements: Docker Desktop / Docker Engine with Compose v2.
 
    To intentionally remove the local database and its data, use `docker compose down -v`.
 
-The API applies the checked-in SQL migration at startup. PostgreSQL data is kept in the named `postgres_data` volume. Nginx serves the frontend and proxies `/api` requests to the API service.
+The API applies the checked-in SQL migration at startup. PostgreSQL data is kept in the named `postgres_data` volume when using the local database. To use an external PostgreSQL database (for example, Supabase), set `DATABASE_URL` in `.env`; the API uses it in place of the local `PG*` settings. Percent-encode reserved characters in the username or password. For Supabase, use verified TLS (`sslmode=verify-full`) and, if Node does not trust the server certificate chain, download the database root certificate from Supabase Database Settings and supply it with `sslrootcert`. Supabase direct endpoints may require IPv6; if Docker reports `ENETUNREACH` for an IPv6 address, use the project's **Session pooler** connection string from the Supabase Connect dialog instead (not the direct or transaction-pooler string). The Compose stack still starts its local database service, but the API connects to the configured URL. Nginx serves the frontend and proxies `/api` requests to the API service.
 
 ### Local demo accounts
 
@@ -45,14 +45,17 @@ Available only when `DEMO_SEED=true`:
 | Role | Email | Password |
 |---|---|---|
 | Employee | `employee@example.com` | `employee123` |
-| Service agent | `agent@example.com` | `agent123` |
+| IT agent · Sam Rivera | `agent@example.com` | `agent123` |
+| IT agent · Taylor Chen | `taylor@example.com` | `taylor123` |
+| HR agent · Morgan Patel | `morgan@example.com` | `morgan123` |
+| Facilities agent · Casey Brooks | `casey@example.com` | `casey123` |
 | Administrator | `admin@example.com` | `admin123` |
 
 These are public demonstration credentials, **not secure deployment credentials**. Disable demo seeding and connect a real identity system before shared use. Existing accounts are not overwritten on restart.
 
 ## Local development
 
-Use Node.js 22.9 or newer and a running PostgreSQL 17 database. From the project root, copy `.env.example` to `.env`, then set `POSTGRES_PASSWORD`, `PGPASSWORD`, and `JWT_SECRET` to values appropriate for your local database. Create the local `service_requests` database and `service_app` user to match those settings. The API's development command automatically loads the root `.env`. Set `DEMO_SEED=true` only when you want demo accounts.
+Use Node.js 22.9 or newer and a running PostgreSQL database. From the project root, copy `.env.example` to `.env`. For a local database, set `POSTGRES_PASSWORD`, `PGPASSWORD`, and `JWT_SECRET` to values appropriate for your setup and create the `service_requests` database and `service_app` user. For an external database, set `DATABASE_URL` instead; it takes precedence over the `PG*` settings. The API's development command automatically loads the root `.env`. Set `DEMO_SEED=true` only when you want demo accounts.
 
 ```powershell
 # Run from the project root

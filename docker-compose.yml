@@ -25,6 +25,7 @@ services:
       - PGDATABASE=service_requests
       - PGUSER=service_app
       - PGPASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      - DATABASE_URL=${DATABASE_URL:-}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
       - DEMO_SEED=${DEMO_SEED:-true}
       - WEB_ORIGIN=http://localhost:${WEB_PORT:-8080}

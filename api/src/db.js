@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 const { Pool } = pg;
 
 export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: process.env.DATABASE_URL || undefined,
   max: Number(process.env.DB_POOL_SIZE || 10),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000
@@ -44,6 +44,9 @@ export async function seedDemoUsers() {
   const users = [
     { email: "employee@example.com", name: "Alex Morgan", role: "employee", department: "Finance", password: "employee123" },
     { email: "agent@example.com", name: "Sam Rivera", role: "agent", department: "IT", password: "agent123" },
+    { email: "taylor@example.com", name: "Taylor Chen", role: "agent", department: "IT", password: "taylor123" },
+    { email: "morgan@example.com", name: "Morgan Patel", role: "agent", department: "HR", password: "morgan123" },
+    { email: "casey@example.com", name: "Casey Brooks", role: "agent", department: "Facilities", password: "casey123" },
     { email: "admin@example.com", name: "Jordan Lee", role: "admin", department: "Operations", password: "admin123" }
   ];
   for (const user of users) {
